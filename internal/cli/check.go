@@ -328,6 +328,7 @@ func downloadAll(ctx context.Context, pending []entry, o updateOpts) int {
 
 	hc := source.NewClient()
 	failed := map[string]string{}
+	var messages []string
 	for _, e := range pending {
 		// Update in place if the ISO already exists somewhere on the disk,
 		// otherwise use the per-source directory.
@@ -338,23 +339,26 @@ func downloadAll(ctx context.Context, pending []entry, o updateOpts) int {
 		if err := store.Download(ctx, hc, e.rel, dir, p); err != nil {
 			failed[e.src.ID()] = err.Error()
 			if !o.asJSON {
-				gorich.Printf("[red]%s:[/] %v\n", e.src.ID(), err)
+				messages = append(messages, fmt.Sprintf("[red]%s:[/] %v", e.src.ID(), err))
 			}
 			continue
 		}
 		if err := store.Prune(dir, e.src.Pattern(), e.rel.File, o.keepOld); err != nil {
 			failed[e.src.ID()] = "cleanup: " + err.Error()
 			if !o.asJSON {
-				gorich.Printf("[red]%s:[/] cleanup: %v\n", e.src.ID(), err)
+				messages = append(messages, fmt.Sprintf("[red]%s:[/] cleanup: %v", e.src.ID(), err))
 			}
 		}
 	}
 	p.Stop()
 
+	for _, msg := range messages {
+		gorich.Println(msg)
+	}
+
 	if o.asJSON {
 		printResult(len(pending)-len(failed), failed)
 	} else {
-		fmt.Println()
 		if len(failed) == 0 {
 			gorich.Printf("[green]%d iso(s) updated[/]\n", len(pending))
 		} else {

@@ -51,7 +51,7 @@ func Scan(root string, re *regexp.Regexp) ([]Installed, error) {
 
 // Download fetches rel into dir, resuming an interrupted .part file when the
 // server honours Range, and only renames it into place after hash verification.
-func Download(ctx context.Context, c *source.Client, rel source.Release, dir string, p *progress.Progress) error {
+func Download(ctx context.Context, c *source.Client, rel source.Release, dir string, p *progress.Progress) (err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -71,6 +71,11 @@ func Download(ctx context.Context, c *source.Client, rel source.Release, dir str
 
 	total := float64(rel.Size)
 	task := p.AddTask("[bold]"+rel.File+"[/]", nil)
+	defer func() {
+		if err != nil {
+			p.Fail(task)
+		}
+	}()
 	if rel.Size > 0 {
 		p.Update(task, progress.TaskUpdateConfig{Total: &total})
 	}
