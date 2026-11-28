@@ -19,6 +19,7 @@ Usage:
 Commands:
   list     show installed and latest versions
   check    same as list, exit 2 when an update is available
+  add      pick images to download from all sources
   update   download and replace outdated ISOs
 
 Flags:
@@ -26,7 +27,6 @@ Flags:
       --only a,b        restrict to these source IDs
       --skip a,b        exclude these source IDs
       --ubuntu-series S pin Ubuntu to a series, e.g. 26.04 (default: newest LTS)
-      --debian-flavor F netinst (default) or dvd
   -y, --yes             do not ask for confirmation
       --keep-old        keep the previous ISO instead of deleting it
   -n, --dry-run         resolve and report, download nothing
@@ -55,7 +55,6 @@ func Run(ctx context.Context, args []string) int {
 	fs.StringVar(&o.dir, "d", "", "directory holding the ISOs")
 	fs.StringVar(&o.dir, "dir", "", "directory holding the ISOs")
 	fs.StringVar(&o.UbuntuSeries, "ubuntu-series", "", "pin Ubuntu to a series")
-	fs.StringVar(&o.DebianFlavor, "debian-flavor", "netinst", "netinst or dvd")
 	fs.StringVar(&only, "only", "", "restrict to these source IDs")
 	fs.StringVar(&skip, "skip", "", "exclude these source IDs")
 	fs.BoolVar(&yes, "y", false, "do not ask for confirmation")
@@ -93,11 +92,6 @@ func Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %s is not a directory\n", o.dir)
 		return 2
 	}
-	if o.DebianFlavor != "netinst" && o.DebianFlavor != "dvd" {
-		fmt.Fprintf(os.Stderr, "error: --debian-flavor must be netinst or dvd\n")
-		return 2
-	}
-
 	hc := source.NewClient()
 	srcs, err := selectSources(source.All(hc, o.Options), splitList(only), splitList(skip), rest)
 	if err != nil {
@@ -106,15 +100,37 @@ func Run(ctx context.Context, args []string) int {
 	}
 	ents := resolveAll(ctx, hc, srcs, o.dir)
 
+	opts := updateOpts{root: o.dir, yes: yes, keepOld: keepOld, dryRun: dryRun, asJSON: json}
+
 	switch cmd {
 	case "list":
 		return cmdList(ctx, ents, json)
 	case "check":
 		return cmdCheck(ctx, ents, json)
+	case "add":
+		if len(rest) > 0 || only != "" {
+			return cmdAdd(ctx, ents, opts, nil)
+		}
+		if !isTTY() {
+			fmt.Fprintln(os.Stderr, "error: `add` needs a terminal; pass source IDs or --only")
+			return 2
+		}
+		return cmdAdd(ctx, ents, opts, pickNumbered)
 	case "update":
-		return cmdUpdate(ctx, ents, updateOpts{
-			root: o.dir, yes: yes, keepOld: keepOld, dryRun: dryRun, asJSON: json,
-		})
+		// `update` only refreshes what is already there; a fresh directory goes
+		// through the picker instead of bulk-downloading every source.
+		if nothingInstalled(ents) {
+			if len(rest) > 0 || only != "" {
+				fmt.Fprintln(os.Stderr, "error: nothing installed; use `isobump add` to download sources")
+				return 2
+			}
+			if !isTTY() || yes {
+				fmt.Fprintln(os.Stderr, "error: no ISOs installed; run `isobump add` in a terminal")
+				return 2
+			}
+			return cmdAdd(ctx, ents, opts, pickNumbered)
+		}
+		return cmdUpdate(ctx, ents, opts)
 	default:
 		fmt.Fprintf(os.Stderr, "error: unknown command %q\n", cmd)
 		return 2

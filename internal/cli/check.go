@@ -15,6 +15,7 @@ import (
 	"github.com/depado/gorich/table"
 	"github.com/depado/isobump/internal/source"
 	"github.com/depado/isobump/internal/store"
+	"golang.org/x/term"
 )
 
 type entry struct {
@@ -25,14 +26,22 @@ type entry struct {
 	hasCur bool
 }
 
+// outdated means an installed image has a newer release. Missing sources are
+// not updates: only `add` brings them in.
 func (e entry) outdated() bool {
-	return e.err == nil && (!e.hasCur || e.cur.Version != e.rel.Version)
+	return e.err == nil && e.hasCur && e.cur.Version != e.rel.Version
+}
+
+func (e entry) missing() bool {
+	return e.err == nil && !e.hasCur
 }
 
 func (e entry) status() string {
 	switch {
 	case e.err != nil:
 		return "error"
+	case e.missing():
+		return "missing"
 	case e.outdated():
 		return "update"
 	default:
@@ -97,6 +106,8 @@ func renderTable(ents []entry) {
 
 func statusMarkup(status string) string {
 	switch status {
+	case "missing":
+		return "[dim]not installed[/]"
 	case "update":
 		return "[yellow]update available[/]"
 	case "up-to-date":
@@ -139,10 +150,13 @@ func cmdCheck(_ context.Context, ents []entry, asJSON bool) int {
 				n++
 			}
 		}
-		if n > 0 {
+		switch {
+		case n > 0:
 			gorich.Printf("\n[yellow]%d update(s) available[/]\n", n)
-		} else {
-			gorich.Print("\n[green]everything is up to date[/]")
+		case nothingInstalled(ents):
+			gorich.Println("\n[dim]no ISOs installed, run `isobump add`[/]")
+		default:
+			gorich.Println("\n[green]everything is up to date[/]")
 		}
 	}
 	switch {
@@ -176,7 +190,11 @@ func cmdUpdate(ctx context.Context, ents []entry, o updateOpts) int {
 		} else {
 			renderTable(ents)
 			printErrors(ents)
-			gorich.Print("\n[green]everything is up to date[/]")
+			if nothingInstalled(ents) {
+				gorich.Println("\n[dim]no ISOs installed, run `isobump add`[/]")
+			} else {
+				gorich.Println("\n[green]everything is up to date[/]")
+			}
 		}
 		if anyError(ents) {
 			return 1
@@ -184,13 +202,10 @@ func cmdUpdate(ctx context.Context, ents []entry, o updateOpts) int {
 		return 0
 	}
 
-	var total int64
-	for _, e := range pending {
-		total += e.rel.Size
-	}
 	if !o.asJSON {
 		renderTable(pending)
 		printErrors(ents)
+		total := totalSize(pending)
 		gorich.Printf("\n[bold]%d download(s)[/], [bold]%s[/] to transfer\n", len(pending), store.HumanSize(total))
 	}
 	if o.dryRun {
@@ -200,10 +215,83 @@ func cmdUpdate(ctx context.Context, ents []entry, o updateOpts) int {
 		return 0
 	}
 	if !o.yes && isTTY() && !confirm("Proceed?") {
-		gorich.Print("[dim]aborted[/]")
+		gorich.Println("[dim]aborted[/]")
+		return 0
+	}
+	if code := downloadAll(ctx, pending, o); code != 0 {
+		return code
+	}
+	if anyError(ents) {
+		return 1
+	}
+	return 0
+}
+
+// cmdAdd downloads a user-selected subset of the sources. pick is nil when the
+// selection was already made with source IDs or --only.
+func cmdAdd(ctx context.Context, ents []entry, o updateOpts, pick func([]entry) ([]int, error)) int {
+	selected := ents
+	if pick != nil {
+		idx, err := pick(ents)
+		if err != nil {
+			gorich.Printf("[red]%v[/]\n", err)
+			return 1
+		}
+		if len(idx) == 0 {
+			gorich.Println("[dim]cancelled[/]")
+			return 0
+		}
+		selected = make([]entry, 0, len(idx))
+		for _, i := range idx {
+			if i >= 0 && i < len(ents) {
+				selected = append(selected, ents[i])
+			}
+		}
+	}
+
+	var pending []entry
+	failed := map[string]string{}
+	for _, e := range selected {
+		switch {
+		case e.err != nil:
+			failed[e.src.ID()] = e.err.Error()
+			if !o.asJSON {
+				gorich.Printf("[red]%s:[/] %v\n", e.src.ID(), e.err)
+			}
+		case e.missing() || e.outdated():
+			pending = append(pending, e)
+		default:
+			if !o.asJSON {
+				gorich.Printf("[green]%s[/] is already up to date (%s)\n", e.src.Title(), e.cur.Version)
+			}
+		}
+	}
+	if len(pending) == 0 {
+		if o.asJSON {
+			printResult(0, failed)
+		} else {
+			gorich.Println("\n[green]nothing to download[/]")
+		}
+		if len(failed) > 0 {
+			return 1
+		}
 		return 0
 	}
 
+	if !o.asJSON {
+		renderTable(pending)
+		gorich.Printf("\n[bold]%d download(s)[/], [bold]%s[/] to transfer\n", len(pending), store.HumanSize(totalSize(pending)))
+	}
+	if o.dryRun {
+		if len(failed) > 0 {
+			return 1
+		}
+		return 0
+	}
+	return downloadAll(ctx, pending, o)
+}
+
+func downloadAll(ctx context.Context, pending []entry, o updateOpts) int {
 	p := progress.New(
 		progress.WithColumns(
 			progress.NewSpinnerColumn(),
@@ -221,7 +309,7 @@ func cmdUpdate(ctx context.Context, ents []entry, o updateOpts) int {
 	hc := source.NewClient()
 	failed := map[string]string{}
 	for _, e := range pending {
-		// Update in place if the ISO already exists somewhere on the stick,
+		// Update in place if the ISO already exists somewhere on the disk,
 		// otherwise use the per-source directory.
 		dir := filepath.Join(o.root, e.src.ID())
 		if e.hasCur {
@@ -244,23 +332,35 @@ func cmdUpdate(ctx context.Context, ents []entry, o updateOpts) int {
 	p.Stop()
 
 	if o.asJSON {
-		b, _ := json.MarshalIndent(map[string]any{
-			"updated": len(pending) - len(failed),
-			"failed":  failed,
-		}, "", "  ")
-		fmt.Println(string(b))
+		printResult(len(pending)-len(failed), failed)
 	} else {
-		gorich.Print("")
+		fmt.Println()
 		if len(failed) == 0 {
 			gorich.Printf("[green]%d iso(s) updated[/]\n", len(pending))
 		} else {
 			gorich.Printf("[yellow]%d updated, %d failed[/]\n", len(pending)-len(failed), len(failed))
 		}
 	}
-	if len(failed) > 0 || anyError(ents) {
+	if len(failed) > 0 {
 		return 1
 	}
 	return 0
+}
+
+func printResult(updated int, failed map[string]string) {
+	b, _ := json.MarshalIndent(map[string]any{
+		"updated": updated,
+		"failed":  failed,
+	}, "", "  ")
+	fmt.Println(string(b))
+}
+
+func totalSize(ents []entry) int64 {
+	var total int64
+	for _, e := range ents {
+		total += e.rel.Size
+	}
+	return total
 }
 
 type jsonRow struct {
@@ -309,9 +409,17 @@ func anyOutdated(ents []entry) bool {
 	return false
 }
 
+func nothingInstalled(ents []entry) bool {
+	for _, e := range ents {
+		if e.hasCur {
+			return false
+		}
+	}
+	return true
+}
+
 func isTTY() bool {
-	st, err := os.Stdin.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
 func confirm(question string) bool {

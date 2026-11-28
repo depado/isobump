@@ -15,6 +15,7 @@ func fixtureServer(t *testing.T) *httptest.Server {
 		"/ubuntu/":                   "ubuntu-index.html",
 		"/ubuntu/26.04.1/SHA256SUMS": "ubuntu-sums.txt",
 		"/debian/iso-cd/SHA256SUMS":  "debian-sums.txt",
+		"/debian/iso-dvd/SHA256SUMS": "debian-dvd-sums.txt",
 		"/proxmox/iso/SHA256SUMS":    "proxmox-sums.txt",
 		"/projects/clonezilla/rss":   "clonezilla.rss",
 		"/products/download/x86":     "manjaro.html",
@@ -25,6 +26,12 @@ func fixtureServer(t *testing.T) *httptest.Server {
 		switch r.URL.Path {
 		case "/gnome/26.1.0/manjaro-gnome-26.1.0-260812-linux71.iso.sha256":
 			http.ServeFile(w, r, filepath.Join("testdata", "manjaro.sha256"))
+			return
+		case "/kde/26.1.0/manjaro-kde-26.1.0-260812-linux71.iso.sha256":
+			http.ServeFile(w, r, filepath.Join("testdata", "manjaro-kde.sha256"))
+			return
+		case "/xfce/26.1.0/manjaro-xfce-26.1.0-260812-linux71.iso.sha256":
+			http.ServeFile(w, r, filepath.Join("testdata", "manjaro-xfce.sha256"))
 			return
 		case "/ISO/desktop/261123/cachyos-desktop-linux-261123.iso.sha256":
 			http.ServeFile(w, r, filepath.Join("testdata", "cachyos.sha256"))
@@ -73,11 +80,18 @@ func TestResolve(t *testing.T) {
 			urlPath: "/ubuntu/26.04.1/ubuntu-26.04.1-live-server-amd64.iso",
 		},
 		{
-			name:    "debian",
-			src:     newDebian(hc, srv.URL+"/debian", "netinst"),
+			name:    "debian-netinst",
+			src:     newDebian(hc, srv.URL+"/debian", "debian", "Debian (netinst)", "netinst"),
 			version: "13.8.0", file: "debian-13.8.0-amd64-netinst.iso",
 			hash: "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e", alg: "sha256",
 			urlPath: "/debian/iso-cd/debian-13.8.0-amd64-netinst.iso",
+		},
+		{
+			name:    "debian-dvd",
+			src:     newDebian(hc, srv.URL+"/debian", "debian-dvd", "Debian (DVD-1)", "dvd"),
+			version: "13.8.0", file: "debian-13.8.0-amd64-DVD-1.iso",
+			hash: "971a58f2dc7468bbefda667074d18703f7437e92ac375e5f2047d2fbed1c41a0", alg: "sha256",
+			urlPath: "/debian/iso-dvd/debian-13.8.0-amd64-DVD-1.iso",
 		},
 		{
 			name:    "proxmox-ve",
@@ -102,11 +116,25 @@ func TestResolve(t *testing.T) {
 			urlPath: "/projects/clonezilla/files/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.iso/download?use_mirror=autoselect",
 		},
 		{
-			name:    "manjaro",
-			src:     newManjaro(hc, srv.URL, srv.URL),
+			name:    "manjaro-gnome",
+			src:     newManjaro(hc, srv.URL, srv.URL, "gnome", "manjaro-gnome", "Manjaro (GNOME)"),
 			version: "26.1.0", file: "manjaro-gnome-26.1.0-260812-linux71.iso",
 			hash: "b4c94d45c0da1992dfa9c7f3fbfd1bd5ebbdebaaa61f994660e0304357eb029f", alg: "sha256",
 			urlPath: "/gnome/26.1.0/manjaro-gnome-26.1.0-260812-linux71.iso",
+		},
+		{
+			name:    "manjaro-kde",
+			src:     newManjaro(hc, srv.URL, srv.URL, "kde", "manjaro-kde", "Manjaro (KDE)"),
+			version: "26.1.0", file: "manjaro-kde-26.1.0-260812-linux71.iso",
+			hash: "711b64362abe0b45348dc33bd4a2c654641e069b50ae9ae37c01771da880aa99", alg: "sha256",
+			urlPath: "/kde/26.1.0/manjaro-kde-26.1.0-260812-linux71.iso",
+		},
+		{
+			name:    "manjaro-xfce",
+			src:     newManjaro(hc, srv.URL, srv.URL, "xfce", "manjaro-xfce", "Manjaro (XFCE)"),
+			version: "26.1.0", file: "manjaro-xfce-26.1.0-260812-linux71.iso",
+			hash: "eb8e3d3f455475c06b508f0115e2247e8764562e36176203a2315552c84afc98", alg: "sha256",
+			urlPath: "/xfce/26.1.0/manjaro-xfce-26.1.0-260812-linux71.iso",
 		},
 		{
 			name:    "cachyos",
@@ -169,6 +197,28 @@ func TestCompareVersions(t *testing.T) {
 	for _, c := range cases {
 		if got := CompareVersions(c.a, c.b); got != c.want {
 			t.Errorf("compare(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestAllSources(t *testing.T) {
+	srcs := All(NewClient(), Options{})
+	seen := map[string]bool{}
+	for _, s := range srcs {
+		if seen[s.ID()] {
+			t.Errorf("duplicate id %q", s.ID())
+		}
+		seen[s.ID()] = true
+		if s.Title() == "" {
+			t.Errorf("%s has no title", s.ID())
+		}
+		if s.Pattern() == nil {
+			t.Errorf("%s has no pattern", s.ID())
+		}
+	}
+	for _, id := range []string{"debian", "debian-dvd", "manjaro-gnome", "manjaro-kde", "manjaro-xfce"} {
+		if !seen[id] {
+			t.Errorf("missing source %q", id)
 		}
 	}
 }

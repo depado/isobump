@@ -10,18 +10,20 @@ import (
 type debian struct {
 	hc     *Client
 	base   string
+	id     string
+	title  string
 	flavor string // "netinst" or "dvd"
 }
 
-func newDebian(hc *Client, base, flavor string) *debian {
+func newDebian(hc *Client, base, id, title, flavor string) *debian {
 	if flavor != "dvd" {
 		flavor = "netinst"
 	}
-	return &debian{hc: hc, base: base, flavor: flavor}
+	return &debian{hc: hc, base: base, id: id, title: title, flavor: flavor}
 }
 
-func (d *debian) ID() string    { return "debian" }
-func (d *debian) Title() string { return "Debian" }
+func (d *debian) ID() string    { return d.id }
+func (d *debian) Title() string { return d.title }
 
 // isoName returns the directory and filename part for the configured flavour.
 func (d *debian) isoName() (dir, suffix string) {

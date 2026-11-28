@@ -25,6 +25,7 @@ directory of bootable images that should not go stale.
 - [Supported sources](#supported-sources)
 - [Install](#install)
 - [Usage](#usage)
+- [Adding images](#adding-images)
 - [What it does to the directory](#what-it-does-to-the-directory)
 - [Docker](#docker)
 - [Automation](#automation)
@@ -35,7 +36,8 @@ directory of bootable images that should not go stale.
 
 ## Features
 
-- **Eight sources, one command** - Ubuntu Desktop/Server, Debian, Proxmox VE, Proxmox Backup Server, CloneZilla, Manjaro GNOME and CachyOS.
+- **Eleven images, one command** - Ubuntu Desktop/Server, Debian netinst/DVD, Proxmox VE, Proxmox Backup Server, CloneZilla, Manjaro GNOME/KDE/XFCE and CachyOS.
+- **First run is a choice** - `isobump add` lists every image with its version and size and lets you pick what to download; a fresh `update` never turns into a 39 GiB bulk pull.
 - **Official metadata, not scraping** - checksum files and index listings published by each project (Manjaro is the one exception, see [Limitations](#limitations)).
 - **Verified replacements** - the download goes to a `.part` file, is hashed while it streams, and only replaces the old ISO after the checksum matches.
 - **Resumable** - an interrupted 6 GB download continues where it stopped, with a full-restart fallback for mirrors that ignore `Range`.
@@ -49,11 +51,14 @@ directory of bootable images that should not go stale.
 |----|----|-------|
 | `ubuntu-desktop` | Ubuntu Desktop | newest LTS (pin with `--ubuntu-series`) |
 | `ubuntu-server` | Ubuntu Server | newest LTS |
-| `debian` | Debian | stable netinst (`--debian-flavor dvd` for DVD-1) |
+| `debian` | Debian netinst | stable |
+| `debian-dvd` | Debian DVD-1 | stable |
 | `proxmox-ve` | Proxmox VE | latest stable ISO |
 | `proxmox-backup-server` | Proxmox Backup Server | latest stable ISO |
 | `clonezilla` | CloneZilla Live | stable |
 | `manjaro-gnome` | Manjaro GNOME | latest release |
+| `manjaro-kde` | Manjaro KDE | latest release |
+| `manjaro-xfce` | Manjaro XFCE | latest release |
 | `cachyos` | CachyOS Desktop | latest dated build |
 
 amd64 only. Filter with `--only` / `--skip` or by passing IDs as arguments.
@@ -71,9 +76,10 @@ Release archives (linux/darwin, amd64/arm64) and a multi-arch container image ar
 `--dir` is the directory that holds the ISOs (`$ISOBUMP_DIR` also works):
 
 ```sh
+isobump add    -d /media/you/VENTOY     # pick images to download
 isobump list   -d /media/you/VENTOY     # installed vs latest
 isobump check  -d /media/you/VENTOY     # exit 2 if something is outdated
-isobump update -d /media/you/VENTOY     # ask, then download
+isobump update -d /media/you/VENTOY     # update installed images
 isobump update -d /media/you/VENTOY -y  # no confirmation
 isobump update -d /media/you/VENTOY -n  # dry run
 isobump update -d /media/you/VENTOY ubuntu-server debian
@@ -83,7 +89,6 @@ isobump update -d /media/you/VENTOY ubuntu-server debian
     --only a,b        restrict to these source IDs
     --skip a,b        exclude these source IDs
     --ubuntu-series S pin Ubuntu to a series, e.g. 24.04 (default: newest LTS)
-    --debian-flavor F netinst (default) or dvd
 -y, --yes             do not ask for confirmation
     --keep-old        keep the previous ISO instead of deleting it
 -n, --dry-run         resolve and report, download nothing
@@ -91,6 +96,27 @@ isobump update -d /media/you/VENTOY ubuntu-server debian
 ```
 
 Exit codes: `0` success, `1` error, `2` updates available (`check`) or bad usage.
+
+## Adding images
+
+`isobump add` renders every supported image with its latest version and size, then asks which
+ones to download:
+
+```sh
+isobump add -d /media/you/VENTOY
+```
+
+Answer with row numbers (`1,3,5`), `all`, or an empty line to cancel. Images that are already
+present and current are skipped. The picker needs a terminal; for scripts, pass the sources
+directly and skip it:
+
+```sh
+isobump add -d /media/you/VENTOY --only debian,manjaro-kde
+```
+
+`update` on a directory that contains no ISOs opens the same picker, so a first run is never a
+surprise 39 GiB download. Non-interactive runs must name what they want (`--only` or source
+IDs) and otherwise exit with an error.
 
 ## What it does to the directory
 
@@ -123,8 +149,8 @@ docker run --rm -it \
 ```
 
 The mount must be read-write for `update`. The image is distroless (no shell), so pass
-commands and flags directly as shown; add `-y` when there is no TTY. `-e ISOBUMP_DIR=/isos`
-can replace `-d /isos`.
+commands and flags directly as shown. `add` needs `-it` for the picker; non-interactive runs
+should pass `--only`. `-e ISOBUMP_DIR=/isos` can replace `-d /isos`.
 
 ## Automation
 

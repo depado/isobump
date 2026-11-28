@@ -28,19 +28,22 @@ type Source interface {
 // Options tunes the sources that have more than one track.
 type Options struct {
 	UbuntuSeries string
-	DebianFlavor string
 }
 
 // All returns the supported sources in display order.
 func All(c *Client, o Options) []Source {
+	const debianBase = "https://cdimage.debian.org/debian-cd/current/amd64"
 	return []Source{
 		newUbuntu(c, "https://releases.ubuntu.com", "ubuntu-desktop", "Ubuntu Desktop", "desktop", o.UbuntuSeries),
 		newUbuntu(c, "https://releases.ubuntu.com", "ubuntu-server", "Ubuntu Server", "live-server", o.UbuntuSeries),
-		newDebian(c, "https://cdimage.debian.org/debian-cd/current/amd64", o.DebianFlavor),
+		newDebian(c, debianBase, "debian", "Debian (netinst)", "netinst"),
+		newDebian(c, debianBase, "debian-dvd", "Debian (DVD-1)", "dvd"),
 		newProxmox(c, "https://download.proxmox.com", "proxmox-ve", "Proxmox VE", "proxmox-ve_"),
 		newProxmox(c, "https://download.proxmox.com", "proxmox-backup-server", "Proxmox Backup Server", "proxmox-backup-server_"),
 		newClonezilla(c, "https://sourceforge.net"),
-		newManjaro(c, "https://manjaro.org", "https://download.manjaro.org"),
+		newManjaro(c, "https://manjaro.org", "https://download.manjaro.org", "gnome", "manjaro-gnome", "Manjaro (GNOME)"),
+		newManjaro(c, "https://manjaro.org", "https://download.manjaro.org", "kde", "manjaro-kde", "Manjaro (KDE)"),
+		newManjaro(c, "https://manjaro.org", "https://download.manjaro.org", "xfce", "manjaro-xfce", "Manjaro (XFCE)"),
 		newCachyOS(c, "https://mirror.cachyos.org"),
 	}
 }

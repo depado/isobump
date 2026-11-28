@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,13 +18,16 @@ import (
 	"github.com/depado/isobump/internal/store"
 )
 
-type fakeSource struct{ rel source.Release }
+type fakeSource struct {
+	id  string
+	rel source.Release
+}
 
-func (f fakeSource) ID() string                                      { return "fake" }
-func (f fakeSource) Title() string                                   { return "Fake" }
+func (f fakeSource) ID() string                                      { return f.id }
+func (f fakeSource) Title() string                                   { return f.id }
 func (f fakeSource) Resolve(context.Context) (source.Release, error) { return f.rel, nil }
 func (f fakeSource) Pattern() *regexp.Regexp {
-	return regexp.MustCompile(`^fake-([0-9.]+)\.iso$`)
+	return regexp.MustCompile("^" + regexp.QuoteMeta(f.id) + `-([0-9.]+)\.iso$`)
 }
 
 func TestSelectSources(t *testing.T) {
@@ -67,7 +71,7 @@ func TestUpdateEndToEnd(t *testing.T) {
 		}
 	}
 
-	src := fakeSource{rel: source.Release{
+	src := fakeSource{id: "fake", rel: source.Release{
 		Version: "1.0", File: "fake-1.0.iso", URL: srv.URL + "/fake-1.0.iso",
 		Size: int64(len(data)), Hash: hex.EncodeToString(sum[:]), HashAlg: "sha256",
 	}}
@@ -93,5 +97,138 @@ func TestUpdateEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "fake")); !os.IsNotExist(err) {
 		t.Error("update should happen in place, not in a new source directory")
+	}
+}
+
+func TestParseSelection(t *testing.T) {
+	cases := []struct {
+		in   string
+		n    int
+		want []int
+		err  bool
+	}{
+		{"", 3, nil, false},
+		{"all", 3, []int{0, 1, 2}, false},
+		{"1,3", 3, []int{0, 2}, false},
+		{" 2  1 ", 3, []int{1, 0}, false},
+		{"1,1", 3, []int{0}, false},
+		{"0", 3, nil, true},
+		{"4", 3, nil, true},
+		{"nope", 3, nil, true},
+	}
+	for _, c := range cases {
+		got, err := parseSelection(c.in, c.n)
+		if (err != nil) != c.err {
+			t.Fatalf("parseSelection(%q) err = %v, want err=%v", c.in, err, c.err)
+		}
+		if c.err {
+			continue
+		}
+		if len(got) != len(c.want) {
+			t.Fatalf("parseSelection(%q) = %v, want %v", c.in, got, c.want)
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Fatalf("parseSelection(%q) = %v, want %v", c.in, got, c.want)
+			}
+		}
+	}
+}
+
+func TestNothingInstalled(t *testing.T) {
+	if !nothingInstalled([]entry{{}, {}}) {
+		t.Error("expected empty directory")
+	}
+	if nothingInstalled([]entry{{}, {hasCur: true}}) {
+		t.Error("expected installed")
+	}
+}
+
+// TestCmdAddSelection checks that the picker result, not the full source list,
+// drives what is downloaded.
+func TestCmdAddSelection(t *testing.T) {
+	files := map[string][]byte{
+		"alpha-1.0.iso": bytes.Repeat([]byte("a"), 4096),
+		"beta-1.0.iso":  bytes.Repeat([]byte("b"), 4096),
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, ok := files[strings.TrimPrefix(r.URL.Path, "/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, r.URL.Path, time.Time{}, bytes.NewReader(data))
+	}))
+	defer srv.Close()
+
+	rel := func(name string) source.Release {
+		sum := sha256.Sum256(files[name])
+		return source.Release{
+			Version: "1.0", File: name, URL: srv.URL + "/" + name,
+			Size: int64(len(files[name])), Hash: hex.EncodeToString(sum[:]), HashAlg: "sha256",
+		}
+	}
+	ents := []entry{
+		{src: fakeSource{id: "alpha", rel: rel("alpha-1.0.iso")}, rel: rel("alpha-1.0.iso")},
+		{src: fakeSource{id: "beta", rel: rel("beta-1.0.iso")}, rel: rel("beta-1.0.iso")},
+		{src: fakeSource{id: "gamma", rel: source.Release{Version: "1.0", File: "gamma-1.0.iso"}},
+			rel: source.Release{Version: "1.0", File: "gamma-1.0.iso"}, cur: store.Installed{Version: "1.0"}, hasCur: true},
+	}
+
+	root := t.TempDir()
+	pick := func(e []entry) ([]int, error) {
+		if len(e) != len(ents) {
+			t.Errorf("picker got %d entries, want %d", len(e), len(ents))
+		}
+		return []int{0, 2}, nil // alpha only; gamma is already current
+	}
+	if code := cmdAdd(context.Background(), ents, updateOpts{root: root, asJSON: true}, pick); code != 0 {
+		t.Fatalf("cmdAdd returned %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(root, "alpha", "alpha-1.0.iso")); err != nil {
+		t.Errorf("alpha was not downloaded: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "beta")); !os.IsNotExist(err) {
+		t.Error("beta should not have been downloaded")
+	}
+	if _, err := os.Stat(filepath.Join(root, "gamma")); !os.IsNotExist(err) {
+		t.Error("gamma should have been skipped")
+	}
+}
+
+// TestUpdateIgnoresMissing makes sure `update` refreshes installed images only
+// and does not pull every configured source.
+func TestUpdateIgnoresMissing(t *testing.T) {
+	data := bytes.Repeat([]byte("b"), 4096)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/beta-1.0.iso" {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, "beta-1.0.iso", time.Time{}, bytes.NewReader(data))
+	}))
+	defer srv.Close()
+
+	root := t.TempDir()
+	sum := sha256.Sum256(data)
+	beta := source.Release{
+		Version: "1.0", File: "beta-1.0.iso", URL: srv.URL + "/beta-1.0.iso",
+		Size: int64(len(data)), Hash: hex.EncodeToString(sum[:]), HashAlg: "sha256",
+	}
+	alpha := source.Release{Version: "1.0", File: "alpha-1.0.iso", URL: srv.URL + "/alpha-1.0.iso"}
+	ents := []entry{
+		{src: fakeSource{id: "alpha", rel: alpha}, rel: alpha}, // not installed
+		{src: fakeSource{id: "beta", rel: beta}, rel: beta,
+			cur: store.Installed{Path: filepath.Join(root, "beta", "beta-0.9.iso"), Version: "0.9"}, hasCur: true},
+	}
+
+	if code := cmdUpdate(context.Background(), ents, updateOpts{root: root, asJSON: true}); code != 0 {
+		t.Fatalf("cmdUpdate returned %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(root, "beta", "beta-1.0.iso")); err != nil {
+		t.Errorf("installed source was not updated: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "alpha")); !os.IsNotExist(err) {
+		t.Error("missing source must not be downloaded by update")
 	}
 }

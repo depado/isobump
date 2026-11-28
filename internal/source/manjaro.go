@@ -10,23 +10,38 @@ import (
 // host has no directory listing and no "latest" alias, so the ISO links are
 // read from the download page itself.
 type manjaro struct {
-	hc     *Client
-	page   string
-	dlBase string
+	hc      *Client
+	page    string
+	dlBase  string
+	edition string // "gnome", "kde" or "xfce"
+	id      string
+	title   string
 }
 
-func newManjaro(hc *Client, pageBase, dlBase string) *manjaro {
-	return &manjaro{hc: hc, page: pageBase + "/products/download/x86", dlBase: dlBase}
+func newManjaro(hc *Client, pageBase, dlBase, edition, id, title string) *manjaro {
+	return &manjaro{
+		hc:      hc,
+		page:    pageBase + "/products/download/x86",
+		dlBase:  dlBase,
+		edition: edition,
+		id:      id,
+		title:   title,
+	}
 }
 
-func (m *manjaro) ID() string    { return "manjaro-gnome" }
-func (m *manjaro) Title() string { return "Manjaro (GNOME)" }
+func (m *manjaro) ID() string    { return m.id }
+func (m *manjaro) Title() string { return m.title }
 
 func (m *manjaro) Pattern() *regexp.Regexp {
-	return regexp.MustCompile(`^manjaro-gnome-([0-9.]+)-[0-9]{6}-linux[0-9.]+\.iso$`)
+	return regexp.MustCompile(`^manjaro-` + regexp.QuoteMeta(m.edition) +
+		`-([0-9.]+)-[0-9]{6}-linux[0-9.]+\.iso$`)
 }
 
-var manjaroLinkRe = regexp.MustCompile(`download\.manjaro\.org/gnome/([0-9.]+)/(manjaro-gnome-[A-Za-z0-9._-]+\.iso)`)
+func (m *manjaro) linkRe() *regexp.Regexp {
+	e := regexp.QuoteMeta(m.edition)
+	return regexp.MustCompile(`download\.manjaro\.org/` + e +
+		`/([0-9.]+)/(manjaro-` + e + `-[A-Za-z0-9._-]+\.iso)`)
+}
 
 func (m *manjaro) Resolve(ctx context.Context) (Release, error) {
 	body, err := m.hc.text(ctx, m.page)
@@ -35,16 +50,16 @@ func (m *manjaro) Resolve(ctx context.Context) (Release, error) {
 	}
 
 	ver, file := "", ""
-	for _, match := range manjaroLinkRe.FindAllStringSubmatch(body, -1) {
+	for _, match := range m.linkRe().FindAllStringSubmatch(body, -1) {
 		if ver == "" || CompareVersions(match[1], ver) > 0 {
 			ver, file = match[1], match[2]
 		}
 	}
 	if ver == "" {
-		return Release{}, fmt.Errorf("manjaro: download page layout changed, update internal/source/manjaro.go")
+		return Release{}, fmt.Errorf("manjaro: %s download page layout changed, update internal/source/manjaro.go", m.edition)
 	}
 
-	iso := m.dlBase + "/gnome/" + ver + "/" + file
+	iso := m.dlBase + "/" + m.edition + "/" + ver + "/" + file
 	sums, err := m.hc.text(ctx, iso+".sha256")
 	if err != nil {
 		return Release{}, fmt.Errorf("manjaro: %w", err)

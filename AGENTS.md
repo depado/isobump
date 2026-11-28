@@ -13,6 +13,7 @@ just check                                  # fmt-check + vet + go test -race â€
 just test                                   # race tests only
 just build                                  # ./isobump
 go test ./internal/source -run TestResolve  # one package, one test
+go run . add    -d /tmp/isos --only debian  # non-interactive add
 go run . list   -d /tmp/isos                # --dir must already exist
 go run . update -d /tmp/isos -n             # dry run, no download
 ```
@@ -30,8 +31,9 @@ internal/source/     Source implementations, shared HTTP client, version compare
 ```
 
 Dependency direction is one-way: `cli -> store -> source`. Do not import `store` or `cli`
-from `source`. `github.com/depado/gorich` is the only external dependency; prefer the standard
-library over adding another.
+from `source`. Dependencies are `github.com/depado/gorich` and `golang.org/x/term` (used by
+gorich anyway, imported directly for the TTY check); prefer the standard library over adding
+another.
 
 ## Non-negotiable rules
 
@@ -45,6 +47,12 @@ library over adding another.
 - `store.Scan` walks the whole `--dir`, so a flat `isos/` layout and per-OS subdirectories both
   work. Installed ISOs are replaced in place; an uninstalled source goes to
   `<root>/<source-id>/`. Do not reintroduce a fixed per-source directory lookup.
+- `update` refreshes images that are already installed and never adds missing sources; `add`
+  is the only way to bring new images in. Missing directories must not bulk-download.
+- A directory with no ISOs and no `add` goes through the picker when interactive, and refuses
+  when not. Non-interactive runs must name sources with `--only` or IDs.
+- Variants are separate sources with stable IDs (`debian-dvd`, `manjaro-kde`, `manjaro-xfce`)
+  because the ID is the on-disk directory name. Do not merge them behind a flag.
 - Order versions with `source.CompareVersions`, never string comparison.
 - Exit codes: `0` ok, `1` source/download error, `2` updates available (`check`) or usage.
   `--json` must print only JSON on stdout.
