@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,7 +290,7 @@ func TestVersionCommand(t *testing.T) {
 	t.Cleanup(func() { version.Version, version.Build, version.BuildDate = oldVersion, oldBuild, oldDate })
 	version.Version, version.Build, version.BuildDate = "v1.0.0", "abc123", "2026-11-28T10:00:00Z"
 
-	// No --dir needed: version must work outside a mounted stick.
+	// version is the only command without a directory.
 	out := captureStdout(t, func() {
 		if code := Run(context.Background(), []string{"version"}); code != 0 {
 			t.Errorf("version exit = %d, want 0", code)
@@ -303,61 +302,56 @@ func TestVersionCommand(t *testing.T) {
 		}
 	}
 
-	out = captureStdout(t, func() {
-		if code := Run(context.Background(), []string{"--version"}); code != 0 {
-			t.Errorf("--version exit = %d, want 0", code)
-		}
-	})
-	if !strings.Contains(out, "Version: v1.0.0") {
-		t.Errorf("--version output = %q", out)
-	}
-
 	if code := Run(context.Background(), []string{"version", "x"}); code != 2 {
 		t.Errorf("version with args exit = %d, want 2", code)
 	}
 }
 
-func TestLeadingArgs(t *testing.T) {
-	cases := []struct {
-		args []string
-		dir  string
-		cmd  string
-		rest []string
-	}{
-		{nil, "", "", nil},
-		{[]string{"list"}, "", "list", nil},
-		{[]string{"version"}, "", "version", nil},
-		{[]string{"/media/x"}, "/media/x", "", nil},
-		{[]string{"/media/x", "check"}, "/media/x", "check", nil},
-		{[]string{"/media/x", "update", "debian"}, "/media/x", "update", []string{"debian"}},
-		{[]string{"/media/x", "debian"}, "/media/x", "", []string{"debian"}},
-		{[]string{"/media/x", "-n", "list"}, "/media/x", "", []string{"-n", "list"}},
-		{[]string{"-d", "/x", "list"}, "", "", []string{"-d", "/x", "list"}},
-	}
-	for _, c := range cases {
-		dir, cmd, rest := leadingArgs(c.args)
-		if dir != c.dir || cmd != c.cmd || !slices.Equal(rest, c.rest) {
-			t.Errorf("leadingArgs(%v) = (%q, %q, %v), want (%q, %q, %v)",
-				c.args, dir, cmd, rest, c.dir, c.cmd, c.rest)
+// TestCommandUsage covers the shapes that must print help and fail instead of
+// guessing a directory or a default command.
+func TestCommandUsage(t *testing.T) {
+	for _, args := range [][]string{
+		nil,
+		{"/media/x"},          // old dir-first form
+		{"list"},              // command without a directory
+		{"bogus", "/media/x"}, // unknown command
+	} {
+		code := 0
+		out := captureStderr(t, func() { code = Run(context.Background(), args) })
+		if code != 2 {
+			t.Errorf("Run(%v) exit = %d, want 2", args, code)
 		}
+		if !strings.Contains(out, "Usage:") {
+			t.Errorf("Run(%v) output %q missing usage", args, out)
+		}
+	}
+
+	code := 0
+	out := captureStderr(t, func() { code = Run(context.Background(), []string{"--help"}) })
+	if code != 0 || !strings.Contains(out, "Usage:") {
+		t.Errorf("--help = (%d, %q), want (0, usage)", code, out)
 	}
 }
 
-func TestVersionWithDirectory(t *testing.T) {
-	dir := t.TempDir()
-	out := captureStdout(t, func() {
-		if code := Run(context.Background(), []string{dir, "version"}); code != 0 {
-			t.Errorf("version exit = %d, want 0", code)
-		}
-	})
-	if !strings.Contains(out, "Build:") {
-		t.Errorf("version output = %q", out)
-	}
-}
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stderr
+	t.Cleanup(func() { os.Stderr = old })
 
-func TestDirectoryConflict(t *testing.T) {
-	dir := t.TempDir()
-	if code := Run(context.Background(), []string{dir, "list", "-d", dir}); code != 2 {
-		t.Errorf("conflicting directories exit = %d, want 2", code)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
 	}
+	os.Stderr = w
+	fn()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = old
+
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }

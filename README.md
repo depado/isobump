@@ -70,27 +70,24 @@ go install github.com/depado/isobump@latest
 ```
 
 Release archives (linux/darwin, amd64/arm64) and a multi-arch container image are published by CI.
-`isobump version` prints the version, commit and build date (also available as `--version`).
+`isobump version` prints the version, commit and build date.
 
 ## Usage
 
-The first argument is the directory that holds the ISOs. `-d`/`--dir` and `$ISOBUMP_DIR` work
-too, for scripts:
+Every command takes the directory as its second argument:
 
 ```sh
-isobump /media/you/VENTOY                 # same as list
-isobump /media/you/VENTOY add             # pick images to download
-isobump /media/you/VENTOY list            # every supported image vs what is installed
-isobump /media/you/VENTOY check           # exit 2 if an installed image is outdated
-isobump /media/you/VENTOY update          # update installed images
-isobump /media/you/VENTOY update -y       # no confirmation
-isobump /media/you/VENTOY update -n       # dry run
-isobump /media/you/VENTOY update ubuntu-server debian
-isobump version
+isobump add    /media/you/VENTOY          # pick images to download
+isobump list   /media/you/VENTOY          # every supported image vs what is installed
+isobump check  /media/you/VENTOY          # exit 2 if an installed image is outdated
+isobump update /media/you/VENTOY          # update installed images
+isobump update /media/you/VENTOY -y       # no confirmation
+isobump update /media/you/VENTOY -n       # dry run
+isobump update /media/you/VENTOY ubuntu-server debian
+isobump version                           # no directory
 ```
 
 ```
-  -d, --dir PATH        ISO directory (default: first argument or $ISOBUMP_DIR)
     --only a,b        restrict to these source IDs
     --skip a,b        exclude these source IDs
     --ubuntu-series S pin Ubuntu to a series, e.g. 24.04 (default: newest LTS)
@@ -108,7 +105,7 @@ Exit codes: `0` success, `1` error, `2` updates available (`check`) or bad usage
 version and size:
 
 ```sh
-isobump /media/you/VENTOY add
+isobump add /media/you/VENTOY
 ```
 
 Move with `↑`/`↓` (or `j`/`k`), `Space` toggles an image, `a` selects all, `Enter` confirms
@@ -116,7 +113,7 @@ and `q` cancels. Images already present and current are marked "up to date" and 
 picker needs a terminal; for scripts, pass the sources directly and skip it:
 
 ```sh
-isobump /media/you/VENTOY add --only debian,manjaro-kde
+isobump add /media/you/VENTOY --only debian,manjaro-kde
 ```
 
 `update` on a directory that contains no ISOs opens the same picker, so a first run is never a
@@ -153,17 +150,17 @@ rescans the partition at boot and the boot entries pick up the new filenames.
 ```sh
 docker run --rm -it \
   -v /media/you/VENTOY:/isos \
-  ghcr.io/depado/isobump /isos check
+  ghcr.io/depado/isobump check /isos
 ```
 
 The mount must be read-write for `update`. The image is distroless (no shell), so pass
 commands and flags directly as shown. `add` needs `-it` for the picker; non-interactive runs
-should pass `--only`. `-e ISOBUMP_DIR=/isos` can replace the directory argument.
+should pass `--only`.
 
 ## Automation
 
 ```cron
-17 8 * * * /usr/local/bin/isobump /media/you/VENTOY update -y >> ~/.local/state/isobump.log 2>&1
+17 8 * * * /usr/local/bin/isobump update /media/you/VENTOY -y >> ~/.local/state/isobump.log 2>&1
 ```
 
 Or a systemd timer: daily `check --json` for notifications, weekly `update -y`. `check` exits
@@ -175,7 +172,7 @@ Or a systemd timer: daily `check --json` for notifications, weekly `update -y`. 
 just check    # gofmt check + go vet + go test -race
 just test
 just build    # ./isobump
-go run . /tmp/isos list
+go run . list /tmp/isos
 ```
 
 Tests never touch the network: upstream responses are captured in

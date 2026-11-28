@@ -2,9 +2,9 @@
 
 `isobump` keeps a directory of bootable ISOs current: it resolves the newest release of each
 supported OS, compares it with the files in the directory, and downloads, verifies and
-replaces what changed. The directory is usually a Ventoy USB stick, but any folder works
-(`--dir` or `$ISOBUMP_DIR`); nothing in the code depends on Ventoy. User-facing docs live in
-`README.md`; this file is the agent-side contract.
+replaces what changed. The directory is usually a Ventoy USB stick, but any folder works (the
+second argument after the command); nothing in the code depends on Ventoy. User-facing docs
+live in `README.md`; this file is the agent-side contract.
 
 ## Commands
 
@@ -13,10 +13,10 @@ just check                                  # fmt-check + vet + go test -race â€
 just test                                   # race tests only
 just build                                  # ./isobump
 go test ./internal/source -run TestResolve  # one package, one test
-go run . version                            # build metadata, no --dir needed
-go run . /tmp/isos add --only debian        # non-interactive add
-go run . /tmp/isos list                     # directory must already exist
-go run . /tmp/isos update -n                # dry run, no download
+go run . version                            # build metadata, no directory
+go run . add /tmp/isos --only debian        # non-interactive add
+go run . list /tmp/isos                     # directory must already exist
+go run . update /tmp/isos -n                # dry run, no download
 ```
 
 Tests never touch the network: upstream responses are captured in
@@ -45,8 +45,8 @@ another.
   ISO. A failed download must leave the existing ISO and the `.part` in place.
 - Resume: `Range: bytes=<n>-`; `206` append, `200` restart, `416` drop the part and retry
   once. Keep `Accept-Encoding: identity`; size and hash checks assume raw bytes.
-- The directory is the first positional argument; `-d`/`--dir` and `$ISOBUMP_DIR` are
-  fallbacks, and giving it both positionally and with `--dir` is an error.
+- Every command is `isobump <command> <directory> [flags] [source...]`; `version` is the only
+  one without a directory. There is no `--dir` flag and no default command: print help instead.
 - `store.Scan` walks the whole directory, so a flat `isos/` layout and per-OS subdirectories both
   work. Installed ISOs are replaced in place; an uninstalled source goes to
   `<root>/<source-id>/`. Do not reintroduce a fixed per-source directory lookup.

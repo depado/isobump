@@ -15,8 +15,8 @@ import (
 const usage = `isobump - keep a directory of bootable ISOs current
 
 Usage:
-  isobump [directory] <command> [flags] [source...]
-  isobump [directory] [flags]              # defaults to list
+  isobump <command> <directory> [flags] [source...]
+  isobump version
 
 Commands:
   list     show installed and latest versions
@@ -26,7 +26,6 @@ Commands:
   version  print build, version and build date
 
 Flags:
-  -d, --dir PATH        ISO directory (default: first argument or $ISOBUMP_DIR)
       --only a,b        restrict to these source IDs
       --skip a,b        exclude these source IDs
       --ubuntu-series S pin Ubuntu to a series, e.g. 26.04 (default: newest LTS)
@@ -34,20 +33,15 @@ Flags:
       --keep-old        keep the previous ISO instead of deleting it
   -n, --dry-run         resolve and report, download nothing
       --json            machine-readable output
-      --version         print version and exit
 
 Examples:
-  isobump /media/you/VENTOY
-  isobump /media/you/VENTOY update -y
-  isobump add -d /media/you/VENTOY
+  isobump list /media/you/VENTOY
+  isobump update /media/you/VENTOY -y
+  isobump add /media/you/VENTOY
+  isobump version
 
 Sources: %s
 `
-
-type options struct {
-	dir string
-	source.Options
-}
 
 // Run parses arguments and executes one command. It returns the process exit code.
 func Run(ctx context.Context, args []string) int {
@@ -56,15 +50,12 @@ func Run(ctx context.Context, args []string) int {
 	fs.Usage = func() { fmt.Fprintf(os.Stderr, usage, sourceIDs()) }
 
 	var (
-		o            options
+		srcOpts      source.Options
 		only, skip   string
 		yes, keepOld bool
 		dryRun, json bool
-		showVersion  bool
 	)
-	fs.StringVar(&o.dir, "d", "", "directory holding the ISOs")
-	fs.StringVar(&o.dir, "dir", "", "directory holding the ISOs")
-	fs.StringVar(&o.UbuntuSeries, "ubuntu-series", "", "pin Ubuntu to a series")
+	fs.StringVar(&srcOpts.UbuntuSeries, "ubuntu-series", "", "pin Ubuntu to a series")
 	fs.StringVar(&only, "only", "", "restrict to these source IDs")
 	fs.StringVar(&skip, "skip", "", "exclude these source IDs")
 	fs.BoolVar(&yes, "y", false, "do not ask for confirmation")
@@ -73,54 +64,60 @@ func Run(ctx context.Context, args []string) int {
 	fs.BoolVar(&dryRun, "dry-run", false, "change nothing")
 	fs.BoolVar(&dryRun, "n", false, "change nothing")
 	fs.BoolVar(&json, "json", false, "machine-readable output")
-	fs.BoolVar(&showVersion, "version", false, "print version and exit")
 
-	dirArg, cmd, args := leadingArgs(args)
-
-	if err := fs.Parse(args); err != nil {
+	// Every command is `isobump <command> <directory> [flags] [source...]`;
+	// version is the only one without a directory.
+	if len(args) == 0 {
+		fs.Usage()
 		return 2
 	}
-	rest := fs.Args()
-	if cmd == "" && len(rest) > 0 && isCommand(rest[0]) {
-		cmd, rest = rest[0], rest[1:]
+	switch args[0] {
+	case "help", "-h", "--help":
+		fs.Usage()
+		return 0
 	}
-	if showVersion || cmd == "version" {
-		if len(rest) > 0 {
+	cmd := args[0]
+	if !isCommand(cmd) {
+		fmt.Fprintf(os.Stderr, "error: unknown command %q\n\n", cmd)
+		fs.Usage()
+		return 2
+	}
+	args = args[1:]
+	if cmd == "version" {
+		if len(args) > 0 {
 			fmt.Fprintln(os.Stderr, "error: version takes no arguments")
 			return 2
 		}
 		fmt.Println(version.String())
 		return 0
 	}
-	if cmd == "" {
-		if dirArg == "" && o.dir == "" && os.Getenv("ISOBUMP_DIR") == "" {
-			fs.Usage()
-			return 2
-		}
-		cmd = "list"
-	}
-
-	dir := dirArg
-	if o.dir != "" {
-		if dir != "" {
-			fmt.Fprintln(os.Stderr, "error: directory given both as an argument and with --dir")
-			return 2
-		}
-		dir = o.dir
-	}
-	if dir == "" {
-		dir = os.Getenv("ISOBUMP_DIR")
-	}
-	if dir == "" {
-		fmt.Fprintln(os.Stderr, "error: a directory is required (first argument, --dir, or ISOBUMP_DIR)")
+	if len(args) == 0 {
+		fmt.Fprintf(os.Stderr, "error: %s needs a directory\n\n", cmd)
+		fs.Usage()
 		return 2
 	}
+	dir := args[0]
+	if strings.HasPrefix(dir, "-") {
+		fmt.Fprintf(os.Stderr, "error: directory must follow the command (got %q)\n\n", dir)
+		fs.Usage()
+		return 2
+	}
+	args = args[1:]
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	rest := fs.Args()
+
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		fmt.Fprintf(os.Stderr, "error: %s is not a directory\n", dir)
 		return 2
 	}
 	hc := source.NewClient()
-	srcs, err := selectSources(source.All(hc, o.Options), splitList(only), splitList(skip), rest)
+	srcs, err := selectSources(source.All(hc, srcOpts), splitList(only), splitList(skip), rest)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
@@ -165,18 +162,6 @@ func Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "error: unknown command %q\n", cmd)
 		return 2
 	}
-}
-
-// leadingArgs consumes an optional directory and command before any flags, so
-// `isobump /media/stick update` and `isobump update -d /media/stick` both work.
-func leadingArgs(args []string) (dir, cmd string, rest []string) {
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") && !isCommand(args[0]) {
-		dir, args = args[0], args[1:]
-	}
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") && isCommand(args[0]) {
-		cmd, args = args[0], args[1:]
-	}
-	return dir, cmd, args
 }
 
 func isCommand(s string) bool {
