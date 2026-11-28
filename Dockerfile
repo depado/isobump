@@ -1,5 +1,9 @@
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 
+# A freshly pushed tag may not be indexed by the module proxy yet; Go then
+# falls back to fetching the module over VCS, which shells out to git.
+RUN apk add --no-cache git
+
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
