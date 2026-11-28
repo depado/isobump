@@ -101,6 +101,7 @@ func Run(ctx context.Context, args []string) int {
 	ents := resolveAll(ctx, hc, srcs, o.dir)
 
 	opts := updateOpts{root: o.dir, yes: yes, keepOld: keepOld, dryRun: dryRun, asJSON: json}
+	pick := func(e []entry) ([]int, error) { return pickImages(ctx, e) }
 
 	switch cmd {
 	case "list":
@@ -115,7 +116,7 @@ func Run(ctx context.Context, args []string) int {
 			fmt.Fprintln(os.Stderr, "error: `add` needs a terminal; pass source IDs or --only")
 			return 2
 		}
-		return cmdAdd(ctx, ents, opts, pickNumbered)
+		return cmdAdd(ctx, ents, opts, pick)
 	case "update":
 		// `update` only refreshes what is already there; a fresh directory goes
 		// through the picker instead of bulk-downloading every source.
@@ -128,7 +129,7 @@ func Run(ctx context.Context, args []string) int {
 				fmt.Fprintln(os.Stderr, "error: no ISOs installed; run `isobump add` in a terminal")
 				return 2
 			}
-			return cmdAdd(ctx, ents, opts, pickNumbered)
+			return cmdAdd(ctx, ents, opts, pick)
 		}
 		return cmdUpdate(ctx, ents, opts)
 	default:

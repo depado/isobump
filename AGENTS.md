@@ -51,6 +51,8 @@ another.
   is the only way to bring new images in. Missing directories must not bulk-download.
 - A directory with no ISOs and no `add` goes through the picker when interactive, and refuses
   when not. Non-interactive runs must name sources with `--only` or IDs.
+- The picker is `survey.MultiSelect` from gorich (`internal/cli/pick.go`). Do not reintroduce
+  a numbered prompt; keep the TTY check in the CLI so non-interactive runs fail with a hint.
 - Variants are separate sources with stable IDs (`debian-dvd`, `manjaro-kde`, `manjaro-xfce`)
   because the ID is the on-disk directory name. Do not merge them behind a flag.
 - Order versions with `source.CompareVersions`, never string comparison.

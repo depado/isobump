@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -97,41 +98,6 @@ func TestUpdateEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "fake")); !os.IsNotExist(err) {
 		t.Error("update should happen in place, not in a new source directory")
-	}
-}
-
-func TestParseSelection(t *testing.T) {
-	cases := []struct {
-		in   string
-		n    int
-		want []int
-		err  bool
-	}{
-		{"", 3, nil, false},
-		{"all", 3, []int{0, 1, 2}, false},
-		{"1,3", 3, []int{0, 2}, false},
-		{" 2  1 ", 3, []int{1, 0}, false},
-		{"1,1", 3, []int{0}, false},
-		{"0", 3, nil, true},
-		{"4", 3, nil, true},
-		{"nope", 3, nil, true},
-	}
-	for _, c := range cases {
-		got, err := parseSelection(c.in, c.n)
-		if (err != nil) != c.err {
-			t.Fatalf("parseSelection(%q) err = %v, want err=%v", c.in, err, c.err)
-		}
-		if c.err {
-			continue
-		}
-		if len(got) != len(c.want) {
-			t.Fatalf("parseSelection(%q) = %v, want %v", c.in, got, c.want)
-		}
-		for i := range got {
-			if got[i] != c.want[i] {
-				t.Fatalf("parseSelection(%q) = %v, want %v", c.in, got, c.want)
-			}
-		}
 	}
 }
 
@@ -230,5 +196,36 @@ func TestUpdateIgnoresMissing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "alpha")); !os.IsNotExist(err) {
 		t.Error("missing source must not be downloaded by update")
+	}
+}
+
+func TestSurveyItems(t *testing.T) {
+	ents := []entry{
+		{src: fakeSource{id: "new", rel: source.Release{Version: "1.0", Size: 1024}},
+			rel: source.Release{Version: "1.0", Size: 1024}},
+		{src: fakeSource{id: "old", rel: source.Release{Version: "1.0", Size: 2048}},
+			rel: source.Release{Version: "1.0", Size: 2048},
+			cur: store.Installed{Version: "0.9"}, hasCur: true},
+		{src: fakeSource{id: "current", rel: source.Release{Version: "1.0", Size: 4096}},
+			rel: source.Release{Version: "1.0", Size: 4096},
+			cur: store.Installed{Version: "1.0"}, hasCur: true},
+		{src: fakeSource{id: "broken", rel: source.Release{}}, err: errors.New("boom")},
+	}
+
+	items := surveyItems(ents)
+	if len(items) != len(ents) {
+		t.Fatalf("got %d items, want %d", len(items), len(ents))
+	}
+	if items[0].Disabled || !strings.Contains(items[0].Description, "1.0") {
+		t.Errorf("missing item = %+v", items[0])
+	}
+	if items[1].Disabled || !strings.Contains(items[1].Description, "0.9 → 1.0") {
+		t.Errorf("outdated item = %+v", items[1])
+	}
+	if items[2].Disabled || !strings.Contains(items[2].Description, "up to date") {
+		t.Errorf("current item = %+v", items[2])
+	}
+	if !items[3].Disabled || items[3].Description != "unavailable" {
+		t.Errorf("broken item = %+v", items[3])
 	}
 }

@@ -1,84 +1,55 @@
 package cli
 
 import (
-	"bufio"
+	"context"
+	"errors"
 	"fmt"
-	"io"
-	"os"
-	"strconv"
-	"strings"
 
-	"github.com/depado/gorich"
-	"github.com/depado/gorich/console"
-	"github.com/depado/gorich/table"
+	"github.com/depado/gorich/survey"
 	"github.com/depado/isobump/internal/store"
 )
 
-// pickNumbered shows the sources with a 1-based index and reads a selection.
-// An empty answer cancels.
-func pickNumbered(ents []entry) ([]int, error) {
-	renderSelectable(ents)
-	in := bufio.NewReader(os.Stdin)
-	for {
-		gorich.Print("\n[bold]Select images[/] [dim](e.g. 1,3,5 or all, empty to cancel)[/]")
-		fmt.Print("> ")
-		line, err := in.ReadString('\n')
-		if err != nil && strings.TrimSpace(line) == "" {
-			if err == io.EOF {
-				return nil, nil
-			}
-			return nil, err
+// pickImages lets the user choose which sources to download. A nil selection
+// means the user cancelled.
+func pickImages(ctx context.Context, ents []entry) ([]int, error) {
+	available := 0
+	for _, e := range ents {
+		if e.err == nil {
+			available++
 		}
-		idx, perr := parseSelection(line, len(ents))
-		if perr == nil {
-			return idx, nil
-		}
-		gorich.Printf("[red]%v[/]\n", perr)
 	}
-}
+	if available == 0 {
+		return nil, errors.New("no source is available")
+	}
 
-func parseSelection(s string, n int) ([]int, error) {
-	s = strings.TrimSpace(strings.ToLower(s))
-	if s == "" {
+	idx, err := survey.MultiSelect(ctx, "Select images to download", surveyItems(ents))
+	if errors.Is(err, survey.ErrAborted) {
 		return nil, nil
 	}
-	if s == "all" {
-		out := make([]int, n)
-		for i := range out {
-			out[i] = i
-		}
-		return out, nil
+	if err != nil {
+		return nil, err
 	}
-	seen := map[int]bool{}
-	var out []int
-	for _, p := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }) {
-		v, err := strconv.Atoi(p)
-		if err != nil || v < 1 || v > n {
-			return nil, fmt.Errorf("invalid selection %q, expected 1-%d", p, n)
-		}
-		if !seen[v-1] {
-			seen[v-1] = true
-			out = append(out, v-1)
-		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("no selection")
-	}
-	return out, nil
+	return idx, nil
 }
 
-func renderSelectable(ents []entry) {
-	tbl := table.NewTable("#", "OS", "Installed", "Latest", "Size")
+// surveyItems maps resolved sources to prompt rows. Unavailable sources stay
+// visible but disabled; a current image is shown as up to date (selecting it is
+// a no-op in cmdAdd).
+func surveyItems(ents []entry) []survey.Item {
+	items := make([]survey.Item, len(ents))
 	for i, e := range ents {
-		current, latest, size := "-", "-", "-"
-		if e.hasCur {
-			current = e.cur.Version
+		items[i] = survey.Item{Label: "[bold]" + e.src.Title() + "[/]"}
+		switch {
+		case e.err != nil:
+			items[i].Description = "unavailable"
+			items[i].Disabled = true
+		case !e.hasCur:
+			items[i].Description = fmt.Sprintf("%s · %s", e.rel.Version, store.HumanSize(e.rel.Size))
+		case e.cur.Version == e.rel.Version:
+			items[i].Description = fmt.Sprintf("%s · %s · up to date", e.cur.Version, store.HumanSize(e.rel.Size))
+		default:
+			items[i].Description = fmt.Sprintf("%s → %s · %s", e.cur.Version, e.rel.Version, store.HumanSize(e.rel.Size))
 		}
-		if e.err == nil {
-			latest = e.rel.Version
-			size = store.HumanSize(e.rel.Size)
-		}
-		tbl.AddRow(fmt.Sprintf("[bold]%d[/]", i+1), "[bold]"+e.src.Title()+"[/]", current, latest, size)
 	}
-	console.New().Render(tbl)
+	return items
 }

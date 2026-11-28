@@ -99,16 +99,16 @@ Exit codes: `0` success, `1` error, `2` updates available (`check`) or bad usage
 
 ## Adding images
 
-`isobump add` renders every supported image with its latest version and size, then asks which
-ones to download:
+`isobump add` opens an interactive picker listing every supported image with its latest
+version and size:
 
 ```sh
 isobump add -d /media/you/VENTOY
 ```
 
-Answer with row numbers (`1,3,5`), `all`, or an empty line to cancel. Images that are already
-present and current are skipped. The picker needs a terminal; for scripts, pass the sources
-directly and skip it:
+Move with `↑`/`↓` (or `j`/`k`), `Space` toggles an image, `a` selects all, `Enter` confirms
+and `q` cancels. Images already present and current are marked "up to date" and skipped. The
+picker needs a terminal; for scripts, pass the sources directly and skip it:
 
 ```sh
 isobump add -d /media/you/VENTOY --only debian,manjaro-kde
