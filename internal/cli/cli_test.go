@@ -229,3 +229,33 @@ func TestSurveyItems(t *testing.T) {
 		t.Errorf("broken item = %+v", items[3])
 	}
 }
+
+func TestScanAndInstalledOnly(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "fake")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fake-0.8.iso", "fake-0.9.iso"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srcs := []source.Source{fakeSource{id: "fake"}, fakeSource{id: "missing"}}
+	ents := scanAll(srcs, root)
+	if len(ents) != len(srcs) {
+		t.Fatalf("scanAll returned %d entries, want %d", len(ents), len(srcs))
+	}
+	if !ents[0].hasCur || ents[0].cur.Version != "0.9" {
+		t.Errorf("installed entry = %+v, want version 0.9", ents[0])
+	}
+	if ents[1].hasCur {
+		t.Error("missing source must not be marked installed")
+	}
+
+	installed := installedOnly(ents)
+	if len(installed) != 1 || installed[0].src.ID() != "fake" {
+		t.Errorf("installedOnly = %v, want only the fake source", installed)
+	}
+}

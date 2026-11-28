@@ -49,6 +49,9 @@ another.
   `<root>/<source-id>/`. Do not reintroduce a fixed per-source directory lookup.
 - `update` refreshes images that are already installed and never adds missing sources; `add`
   is the only way to bring new images in. Missing directories must not bulk-download.
+- `check` and `update` scan locally first and resolve only installed sources. `list` and `add`
+  resolve the full catalog. Do not put network calls for missing sources back into check/update
+  (the picker path on an empty directory is the one exception).
 - A directory with no ISOs and no `add` goes through the picker when interactive, and refuses
   when not. Non-interactive runs must name sources with `--only` or IDs.
 - The picker is `survey.MultiSelect` from gorich (`internal/cli/pick.go`). Do not reintroduce

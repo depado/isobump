@@ -77,8 +77,8 @@ Release archives (linux/darwin, amd64/arm64) and a multi-arch container image ar
 
 ```sh
 isobump add    -d /media/you/VENTOY     # pick images to download
-isobump list   -d /media/you/VENTOY     # installed vs latest
-isobump check  -d /media/you/VENTOY     # exit 2 if something is outdated
+isobump list   -d /media/you/VENTOY     # every supported image vs what is installed
+isobump check  -d /media/you/VENTOY     # exit 2 if an installed image is outdated
 isobump update -d /media/you/VENTOY     # update installed images
 isobump update -d /media/you/VENTOY -y  # no confirmation
 isobump update -d /media/you/VENTOY -n  # dry run
@@ -136,6 +136,9 @@ ISOs are looked up anywhere under the root, so a flat directory, per-OS subdirec
 mix all work. An ISO that is already there is replaced where it lives; a source that is not
 installed yet is downloaded to `<root>/<source-id>/`.
 
+`check` and `update` only consider images that are actually on disk: missing sources are not
+resolved, not shown and not counted. `list` and `add` show the full catalog.
+
 Only files matching a source's own name pattern are ever deleted, and vendor metadata such as
 Ventoy's `.ventoy/` is never touched. On a Ventoy stick, no further step is needed: Ventoy
 rescans the partition at boot and the boot entries pick up the new filenames.
@@ -159,7 +162,7 @@ should pass `--only`. `-e ISOBUMP_DIR=/isos` can replace `-d /isos`.
 ```
 
 Or a systemd timer: daily `check --json` for notifications, weekly `update -y`. `check` exits
-`2` when at least one ISO is outdated, `1` on any resolution error.
+`2` when at least one installed ISO is outdated, `1` on any resolution error.
 
 ## Development
 

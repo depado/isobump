@@ -49,17 +49,34 @@ func (e entry) status() string {
 	}
 }
 
-// resolveAll fetches metadata for every source concurrently. Downloads stay
-// serial: they all write to the same disk.
-func resolveAll(ctx context.Context, hc *source.Client, srcs []source.Source, root string) []entry {
+// scanAll finds installed files for every source without touching the network.
+func scanAll(srcs []source.Source, root string) []entry {
 	ents := make([]entry, len(srcs))
 	for i, s := range srcs {
 		ents[i].src = s
+		files, err := store.Scan(root, s.Pattern())
+		if err != nil {
+			ents[i].err = err
+			continue
+		}
+		for _, f := range files {
+			if !ents[i].hasCur || source.CompareVersions(f.Version, ents[i].cur.Version) > 0 {
+				ents[i].cur, ents[i].hasCur = f, true
+			}
+		}
 	}
+	return ents
+}
 
+// resolveAll fetches metadata for the given entries concurrently. Downloads
+// stay serial: they all write to the same disk.
+func resolveAll(ctx context.Context, hc *source.Client, ents []entry) []entry {
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for i := range ents {
+		if ents[i].err != nil {
+			continue // scan error, keep it
+		}
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -72,20 +89,18 @@ func resolveAll(ctx context.Context, hc *source.Client, srcs []source.Source, ro
 		}(i)
 	}
 	wg.Wait()
+	return ents
+}
 
-	for i := range ents {
-		files, err := store.Scan(root, ents[i].src.Pattern())
-		if err != nil {
-			ents[i].err = err
-			continue
-		}
-		for _, f := range files {
-			if !ents[i].hasCur || source.CompareVersions(f.Version, ents[i].cur.Version) > 0 {
-				ents[i].cur, ents[i].hasCur = f, true
-			}
+// installedOnly drops sources with no ISO on disk.
+func installedOnly(ents []entry) []entry {
+	out := make([]entry, 0, len(ents))
+	for _, e := range ents {
+		if e.hasCur || e.err != nil {
+			out = append(out, e)
 		}
 	}
-	return ents
+	return out
 }
 
 func renderTable(ents []entry) {
@@ -139,6 +154,14 @@ func cmdList(_ context.Context, ents []entry, asJSON bool) int {
 }
 
 func cmdCheck(_ context.Context, ents []entry, asJSON bool) int {
+	if len(ents) == 0 {
+		if asJSON {
+			printJSON(ents)
+		} else {
+			gorich.Println("[dim]no ISOs installed, run `isobump add`[/]")
+		}
+		return 0
+	}
 	if asJSON {
 		printJSON(ents)
 	} else {
@@ -150,12 +173,9 @@ func cmdCheck(_ context.Context, ents []entry, asJSON bool) int {
 				n++
 			}
 		}
-		switch {
-		case n > 0:
+		if n > 0 {
 			gorich.Printf("\n[yellow]%d update(s) available[/]\n", n)
-		case nothingInstalled(ents):
-			gorich.Println("\n[dim]no ISOs installed, run `isobump add`[/]")
-		default:
+		} else {
 			gorich.Println("\n[green]everything is up to date[/]")
 		}
 	}

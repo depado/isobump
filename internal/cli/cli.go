@@ -98,17 +98,19 @@ func Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
 	}
-	ents := resolveAll(ctx, hc, srcs, o.dir)
-
 	opts := updateOpts{root: o.dir, yes: yes, keepOld: keepOld, dryRun: dryRun, asJSON: json}
 	pick := func(e []entry) ([]int, error) { return pickImages(ctx, e) }
+	scanned := scanAll(srcs, o.dir)
 
 	switch cmd {
 	case "list":
-		return cmdList(ctx, ents, json)
+		return cmdList(ctx, resolveAll(ctx, hc, scanned), json)
 	case "check":
-		return cmdCheck(ctx, ents, json)
+		// Only images that are actually on disk are checked; missing sources
+		// are not network calls and not table rows.
+		return cmdCheck(ctx, resolveAll(ctx, hc, installedOnly(scanned)), json)
 	case "add":
+		ents := resolveAll(ctx, hc, scanned)
 		if len(rest) > 0 || only != "" {
 			return cmdAdd(ctx, ents, opts, nil)
 		}
@@ -120,7 +122,7 @@ func Run(ctx context.Context, args []string) int {
 	case "update":
 		// `update` only refreshes what is already there; a fresh directory goes
 		// through the picker instead of bulk-downloading every source.
-		if nothingInstalled(ents) {
+		if nothingInstalled(scanned) {
 			if len(rest) > 0 || only != "" {
 				fmt.Fprintln(os.Stderr, "error: nothing installed; use `isobump add` to download sources")
 				return 2
@@ -129,9 +131,9 @@ func Run(ctx context.Context, args []string) int {
 				fmt.Fprintln(os.Stderr, "error: no ISOs installed; run `isobump add` in a terminal")
 				return 2
 			}
-			return cmdAdd(ctx, ents, opts, pick)
+			return cmdAdd(ctx, resolveAll(ctx, hc, scanned), opts, pick)
 		}
-		return cmdUpdate(ctx, ents, opts)
+		return cmdUpdate(ctx, resolveAll(ctx, hc, installedOnly(scanned)), opts)
 	default:
 		fmt.Fprintf(os.Stderr, "error: unknown command %q\n", cmd)
 		return 2
