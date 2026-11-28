@@ -13,6 +13,7 @@ just check                                  # fmt-check + vet + go test -race â€
 just test                                   # race tests only
 just build                                  # ./isobump
 go test ./internal/source -run TestResolve  # one package, one test
+go run . version                            # build metadata, no --dir needed
 go run . add    -d /tmp/isos --only debian  # non-interactive add
 go run . list   -d /tmp/isos                # --dir must already exist
 go run . update -d /tmp/isos -n             # dry run, no download
@@ -58,6 +59,8 @@ another.
   a numbered prompt; keep the TTY check in the CLI so non-interactive runs fail with a hint.
 - Variants are separate sources with stable IDs (`debian-dvd`, `manjaro-kde`, `manjaro-xfce`)
   because the ID is the on-disk directory name. Do not merge them behind a flag.
+- Build metadata lives in `internal/version` and is injected with `-ldflags` by the Justfile and
+  goreleaser; defaults are `unknown`. Do not hardcode a version string.
 - Order versions with `source.CompareVersions`, never string comparison.
 - Exit codes: `0` ok, `1` source/download error, `2` updates available (`check`) or usage.
   `--json` must print only JSON on stdout.

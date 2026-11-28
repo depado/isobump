@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/depado/isobump/internal/source"
+	"github.com/depado/isobump/internal/version"
 )
 
 const usage = `isobump - keep a directory of bootable ISOs current
@@ -21,6 +22,7 @@ Commands:
   check    same as list, exit 2 when an update is available
   add      pick images to download from all sources
   update   download and replace outdated ISOs
+  version  print build, version and build date
 
 Flags:
   -d, --dir PATH        directory holding the ISOs (default $ISOBUMP_DIR)
@@ -31,6 +33,7 @@ Flags:
       --keep-old        keep the previous ISO instead of deleting it
   -n, --dry-run         resolve and report, download nothing
       --json            machine-readable output
+      --version         print version and exit
 
 Sources: %s
 `
@@ -51,6 +54,7 @@ func Run(ctx context.Context, args []string) int {
 		only, skip   string
 		yes, keepOld bool
 		dryRun, json bool
+		showVersion  bool
 	)
 	fs.StringVar(&o.dir, "d", "", "directory holding the ISOs")
 	fs.StringVar(&o.dir, "dir", "", "directory holding the ISOs")
@@ -63,6 +67,7 @@ func Run(ctx context.Context, args []string) int {
 	fs.BoolVar(&dryRun, "dry-run", false, "change nothing")
 	fs.BoolVar(&dryRun, "n", false, "change nothing")
 	fs.BoolVar(&json, "json", false, "machine-readable output")
+	fs.BoolVar(&showVersion, "version", false, "print version and exit")
 
 	// A command may come before or after the flags.
 	cmd := ""
@@ -73,12 +78,20 @@ func Run(ctx context.Context, args []string) int {
 		return 2
 	}
 	rest := fs.Args()
-	if cmd == "" {
-		if len(rest) == 0 {
-			fs.Usage()
+	if cmd == "" && len(rest) > 0 {
+		cmd, rest = rest[0], rest[1:]
+	}
+	if showVersion || cmd == "version" {
+		if len(rest) > 0 {
+			fmt.Fprintln(os.Stderr, "error: version takes no arguments")
 			return 2
 		}
-		cmd, rest = rest[0], rest[1:]
+		fmt.Println(version.String())
+		return 0
+	}
+	if cmd == "" {
+		fs.Usage()
+		return 2
 	}
 
 	if o.dir == "" {

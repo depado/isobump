@@ -70,6 +70,7 @@ go install github.com/depado/isobump@latest
 ```
 
 Release archives (linux/darwin, amd64/arm64) and a multi-arch container image are published by CI.
+`isobump version` prints the version, commit and build date (also available as `--version`).
 
 ## Usage
 
@@ -83,6 +84,7 @@ isobump update -d /media/you/VENTOY     # update installed images
 isobump update -d /media/you/VENTOY -y  # no confirmation
 isobump update -d /media/you/VENTOY -n  # dry run
 isobump update -d /media/you/VENTOY ubuntu-server debian
+isobump version
 ```
 
 ```
@@ -183,6 +185,7 @@ main.go              signal context + cli.Run
 internal/cli/        flags, dispatch, gorich table/progress, JSON, exit codes
 internal/store/      recursive scan, resumable download, checksum, prune
 internal/source/     Source implementations, shared HTTP client, version compare
+internal/version/    build metadata injected with -ldflags
 ```
 
 Dependency direction is one-way: `cli -> store -> source`.

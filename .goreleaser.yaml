@@ -22,6 +22,9 @@ builds:
       - arm64
     ldflags:
       - -s -w
+      - "-X github.com/depado/isobump/internal/version.Version={{ .Version }}"
+      - "-X github.com/depado/isobump/internal/version.Build={{ .Commit }}"
+      - "-X github.com/depado/isobump/internal/version.BuildDate={{ .CommitDate }}"
 
 archives:
   - id: isobump

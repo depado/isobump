@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/depado/isobump/internal/source"
 	"github.com/depado/isobump/internal/store"
+	"github.com/depado/isobump/internal/version"
 )
 
 type fakeSource struct {
@@ -257,5 +259,59 @@ func TestScanAndInstalledOnly(t *testing.T) {
 	installed := installedOnly(ents)
 	if len(installed) != 1 || installed[0].src.ID() != "fake" {
 		t.Errorf("installedOnly = %v, want only the fake source", installed)
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stdout
+	t.Cleanup(func() { os.Stdout = old })
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	fn()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = old
+
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func TestVersionCommand(t *testing.T) {
+	oldVersion, oldBuild, oldDate := version.Version, version.Build, version.BuildDate
+	t.Cleanup(func() { version.Version, version.Build, version.BuildDate = oldVersion, oldBuild, oldDate })
+	version.Version, version.Build, version.BuildDate = "v1.0.0", "abc123", "2026-11-28T10:00:00Z"
+
+	// No --dir needed: version must work outside a mounted stick.
+	out := captureStdout(t, func() {
+		if code := Run(context.Background(), []string{"version"}); code != 0 {
+			t.Errorf("version exit = %d, want 0", code)
+		}
+	})
+	for _, want := range []string{"Build: abc123", "Version: v1.0.0", "Build Date: 2026-11-28T10:00:00Z"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("version output %q missing %q", out, want)
+		}
+	}
+
+	out = captureStdout(t, func() {
+		if code := Run(context.Background(), []string{"--version"}); code != 0 {
+			t.Errorf("--version exit = %d, want 0", code)
+		}
+	})
+	if !strings.Contains(out, "Version: v1.0.0") {
+		t.Errorf("--version output = %q", out)
+	}
+
+	if code := Run(context.Background(), []string{"version", "x"}); code != 2 {
+		t.Errorf("version with args exit = %d, want 2", code)
 	}
 }
