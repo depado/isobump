@@ -1,7 +1,7 @@
 .git
 .github
-isos
 dist
 coverage.txt
 isobump
 *.md
+testdata
