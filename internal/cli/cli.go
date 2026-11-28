@@ -15,7 +15,8 @@ import (
 const usage = `isobump - keep a directory of bootable ISOs current
 
 Usage:
-  isobump <list|check|update> [flags] [source...]
+  isobump [directory] <command> [flags] [source...]
+  isobump [directory] [flags]              # defaults to list
 
 Commands:
   list     show installed and latest versions
@@ -25,7 +26,7 @@ Commands:
   version  print build, version and build date
 
 Flags:
-  -d, --dir PATH        directory holding the ISOs (default $ISOBUMP_DIR)
+  -d, --dir PATH        ISO directory (default: first argument or $ISOBUMP_DIR)
       --only a,b        restrict to these source IDs
       --skip a,b        exclude these source IDs
       --ubuntu-series S pin Ubuntu to a series, e.g. 26.04 (default: newest LTS)
@@ -34,6 +35,11 @@ Flags:
   -n, --dry-run         resolve and report, download nothing
       --json            machine-readable output
       --version         print version and exit
+
+Examples:
+  isobump /media/you/VENTOY
+  isobump /media/you/VENTOY update -y
+  isobump add -d /media/you/VENTOY
 
 Sources: %s
 `
@@ -69,16 +75,13 @@ func Run(ctx context.Context, args []string) int {
 	fs.BoolVar(&json, "json", false, "machine-readable output")
 	fs.BoolVar(&showVersion, "version", false, "print version and exit")
 
-	// A command may come before or after the flags.
-	cmd := ""
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		cmd, args = args[0], args[1:]
-	}
+	dirArg, cmd, args := leadingArgs(args)
+
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	rest := fs.Args()
-	if cmd == "" && len(rest) > 0 {
+	if cmd == "" && len(rest) > 0 && isCommand(rest[0]) {
 		cmd, rest = rest[0], rest[1:]
 	}
 	if showVersion || cmd == "version" {
@@ -90,19 +93,30 @@ func Run(ctx context.Context, args []string) int {
 		return 0
 	}
 	if cmd == "" {
-		fs.Usage()
-		return 2
+		if dirArg == "" && o.dir == "" && os.Getenv("ISOBUMP_DIR") == "" {
+			fs.Usage()
+			return 2
+		}
+		cmd = "list"
 	}
 
-	if o.dir == "" {
-		o.dir = os.Getenv("ISOBUMP_DIR")
+	dir := dirArg
+	if o.dir != "" {
+		if dir != "" {
+			fmt.Fprintln(os.Stderr, "error: directory given both as an argument and with --dir")
+			return 2
+		}
+		dir = o.dir
 	}
-	if o.dir == "" {
-		fmt.Fprintln(os.Stderr, "error: --dir is required (or set ISOBUMP_DIR)")
+	if dir == "" {
+		dir = os.Getenv("ISOBUMP_DIR")
+	}
+	if dir == "" {
+		fmt.Fprintln(os.Stderr, "error: a directory is required (first argument, --dir, or ISOBUMP_DIR)")
 		return 2
 	}
-	if st, err := os.Stat(o.dir); err != nil || !st.IsDir() {
-		fmt.Fprintf(os.Stderr, "error: %s is not a directory\n", o.dir)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		fmt.Fprintf(os.Stderr, "error: %s is not a directory\n", dir)
 		return 2
 	}
 	hc := source.NewClient()
@@ -111,9 +125,9 @@ func Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
 	}
-	opts := updateOpts{root: o.dir, yes: yes, keepOld: keepOld, dryRun: dryRun, asJSON: json}
+	opts := updateOpts{root: dir, yes: yes, keepOld: keepOld, dryRun: dryRun, asJSON: json}
 	pick := func(e []entry) ([]int, error) { return pickImages(ctx, e) }
-	scanned := scanAll(srcs, o.dir)
+	scanned := scanAll(srcs, dir)
 
 	switch cmd {
 	case "list":
@@ -151,6 +165,26 @@ func Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "error: unknown command %q\n", cmd)
 		return 2
 	}
+}
+
+// leadingArgs consumes an optional directory and command before any flags, so
+// `isobump /media/stick update` and `isobump update -d /media/stick` both work.
+func leadingArgs(args []string) (dir, cmd string, rest []string) {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") && !isCommand(args[0]) {
+		dir, args = args[0], args[1:]
+	}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") && isCommand(args[0]) {
+		cmd, args = args[0], args[1:]
+	}
+	return dir, cmd, args
+}
+
+func isCommand(s string) bool {
+	switch s {
+	case "list", "check", "add", "update", "version":
+		return true
+	}
+	return false
 }
 
 func sourceIDs() string {

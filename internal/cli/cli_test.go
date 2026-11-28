@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -313,5 +314,50 @@ func TestVersionCommand(t *testing.T) {
 
 	if code := Run(context.Background(), []string{"version", "x"}); code != 2 {
 		t.Errorf("version with args exit = %d, want 2", code)
+	}
+}
+
+func TestLeadingArgs(t *testing.T) {
+	cases := []struct {
+		args []string
+		dir  string
+		cmd  string
+		rest []string
+	}{
+		{nil, "", "", nil},
+		{[]string{"list"}, "", "list", nil},
+		{[]string{"version"}, "", "version", nil},
+		{[]string{"/media/x"}, "/media/x", "", nil},
+		{[]string{"/media/x", "check"}, "/media/x", "check", nil},
+		{[]string{"/media/x", "update", "debian"}, "/media/x", "update", []string{"debian"}},
+		{[]string{"/media/x", "debian"}, "/media/x", "", []string{"debian"}},
+		{[]string{"/media/x", "-n", "list"}, "/media/x", "", []string{"-n", "list"}},
+		{[]string{"-d", "/x", "list"}, "", "", []string{"-d", "/x", "list"}},
+	}
+	for _, c := range cases {
+		dir, cmd, rest := leadingArgs(c.args)
+		if dir != c.dir || cmd != c.cmd || !slices.Equal(rest, c.rest) {
+			t.Errorf("leadingArgs(%v) = (%q, %q, %v), want (%q, %q, %v)",
+				c.args, dir, cmd, rest, c.dir, c.cmd, c.rest)
+		}
+	}
+}
+
+func TestVersionWithDirectory(t *testing.T) {
+	dir := t.TempDir()
+	out := captureStdout(t, func() {
+		if code := Run(context.Background(), []string{dir, "version"}); code != 0 {
+			t.Errorf("version exit = %d, want 0", code)
+		}
+	})
+	if !strings.Contains(out, "Build:") {
+		t.Errorf("version output = %q", out)
+	}
+}
+
+func TestDirectoryConflict(t *testing.T) {
+	dir := t.TempDir()
+	if code := Run(context.Background(), []string{dir, "list", "-d", dir}); code != 2 {
+		t.Errorf("conflicting directories exit = %d, want 2", code)
 	}
 }

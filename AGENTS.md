@@ -14,9 +14,9 @@ just test                                   # race tests only
 just build                                  # ./isobump
 go test ./internal/source -run TestResolve  # one package, one test
 go run . version                            # build metadata, no --dir needed
-go run . add    -d /tmp/isos --only debian  # non-interactive add
-go run . list   -d /tmp/isos                # --dir must already exist
-go run . update -d /tmp/isos -n             # dry run, no download
+go run . /tmp/isos add --only debian        # non-interactive add
+go run . /tmp/isos list                     # directory must already exist
+go run . /tmp/isos update -n                # dry run, no download
 ```
 
 Tests never touch the network: upstream responses are captured in
@@ -45,7 +45,9 @@ another.
   ISO. A failed download must leave the existing ISO and the `.part` in place.
 - Resume: `Range: bytes=<n>-`; `206` append, `200` restart, `416` drop the part and retry
   once. Keep `Accept-Encoding: identity`; size and hash checks assume raw bytes.
-- `store.Scan` walks the whole `--dir`, so a flat `isos/` layout and per-OS subdirectories both
+- The directory is the first positional argument; `-d`/`--dir` and `$ISOBUMP_DIR` are
+  fallbacks, and giving it both positionally and with `--dir` is an error.
+- `store.Scan` walks the whole directory, so a flat `isos/` layout and per-OS subdirectories both
   work. Installed ISOs are replaced in place; an uninstalled source goes to
   `<root>/<source-id>/`. Do not reintroduce a fixed per-source directory lookup.
 - `update` refreshes images that are already installed and never adds missing sources; `add`
