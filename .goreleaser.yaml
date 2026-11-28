@@ -1,0 +1,50 @@
+version: 2
+
+project_name: isobump
+
+before:
+  hooks:
+    - go mod verify
+    - go build ./...
+    - go vet ./...
+
+builds:
+  - id: isobump
+    main: .
+    binary: isobump
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+
+archives:
+  - id: isobump
+    formats: ["tar.gz"]
+    name_template: >-
+      isobump_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else }}{{ .Arch }}{{ end }}
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+release:
+  draft: false

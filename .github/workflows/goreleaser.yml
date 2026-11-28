@@ -1,0 +1,13 @@
+name: GoReleaser
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  goreleaser:
+    uses: depado/github-actions/.github/workflows/goreleaser.yml@main

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:files="https://sourceforge.net/api/files.rdf#" xmlns:media="http://video.search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>Clonezilla</title>
+    <link>https://sourceforge.net</link>
+    <item>
+      <title><![CDATA[/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.zip]]></title>
+      <link>https://sourceforge.net/projects/clonezilla/files/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.zip/download</link>
+      <media:content type="application/zip" url="https://sourceforge.net/projects/clonezilla/files/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.zip/download" filesize="512345611"><media:hash algo="md5">06e2e0d8dc6bae178d865829ebb5f053</media:hash></media:content>
+    </item>
+    <item>
+      <title><![CDATA[/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.iso]]></title>
+      <link>https://sourceforge.net/projects/clonezilla/files/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.iso/download</link>
+      <media:content type="application/x-iso9660-image" url="https://sourceforge.net/projects/clonezilla/files/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.iso/download" filesize="523239424"><media:hash algo="md5">5e72947d95fb0e7106c5b1067fb65e9b</media:hash></media:content>
+    </item>
+    <item>
+      <title><![CDATA[/clonezilla_live_stable/3.3.3-37/clonezilla-live-3.3.3-37-amd64.iso]]></title>
+      <link>https://sourceforge.net/projects/clonezilla/files/clonezilla_live_stable/3.3.3-37/clonezilla-live-3.3.3-37-amd64.iso/download</link>
+      <media:content type="application/x-iso9660-image" url="https://sourceforge.net/projects/clonezilla/files/clonezilla_live_stable/3.3.3-37/clonezilla-live-3.3.3-37-amd64.iso/download" filesize="523000000"><media:hash algo="md5">11111111111111111111111111111111</media:hash></media:content>
+    </item>
+  </channel>
+</rss>
