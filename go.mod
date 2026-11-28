@@ -3,7 +3,7 @@ module github.com/depado/isobump
 go 1.27.4
 
 require (
-	github.com/depado/gorich v1.1.4
+	github.com/depado/gorich v1.1.5
 	golang.org/x/term v0.48.0
 )
 
