@@ -1,0 +1,1 @@
+{"go-coverage-action-fmt":1,"coverage_pct":60.27210884353742,"pkg_stats":{"github.com/depado/isobump":[0],"github.com/depado/isobump/internal/cli":[43.013698630136986],"github.com/depado/isobump/internal/source":[78.94736842105263],"github.com/depado/isobump/internal/store":[76.08695652173914],"github.com/depado/isobump/internal/version":[100]},"skipped_count":0}
